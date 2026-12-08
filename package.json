@@ -1,0 +1,49 @@
+{
+  "name": "@ster5/node-lts",
+  "version": "1.0.0",
+  "description": "Resolve the newest Node.js LTS at build time, check the Node that runs, report a change. No fallback.",
+  "keywords": [
+    "node",
+    "lts",
+    "build",
+    "ci",
+    "docker",
+    "snap"
+  ],
+  "author": "Etienne Rossignon - Sterfive",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/node-opcua/node-lts.git"
+  },
+  "homepage": "https://github.com/node-opcua/node-lts#readme",
+  "bugs": {
+    "url": "https://github.com/node-opcua/node-lts/issues"
+  },
+  "type": "module",
+  "main": "./src/index.js",
+  "exports": {
+    ".": "./src/index.js",
+    "./package.json": "./package.json"
+  },
+  "bin": {
+    "node-lts": "bin/node-lts.js"
+  },
+  "files": [
+    "bin",
+    "src",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "release": "node scripts/release.mjs"
+  }
+}

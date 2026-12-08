@@ -1,0 +1,38 @@
+name: publish
+
+# Runs on GitHub, for a version tag. npm accepts the publication because the
+# package names this repository and this file as its trusted publisher.
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  id-token: write # OIDC, instead of a stored npm token
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # the script checks that the tagged commit is on main
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: lts/*
+          registry-url: "https://registry.npmjs.org"
+
+      - name: Update npm
+        run: npm install -g npm@latest
+
+      - name: Test
+        run: npm test
+
+      - name: Publish
+        run: node scripts/release.mjs --publish "$GITHUB_REF_NAME"
+        env:
+          NPM_CONFIG_PROVENANCE: true

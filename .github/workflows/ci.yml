@@ -1,0 +1,37 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # the floor of "engines", and the newest LTS
+        node-version: ["22.x", "lts/*"]
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node-version }}
+
+      - name: Test
+        run: npm test
+
+      - name: Show what a publication would send
+        run: npm pack --dry-run
+
+      # against the real release list: a change of its shape shows here
+      - name: Resolve for real
+        run: node bin/node-lts.js resolve

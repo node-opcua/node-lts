@@ -134,6 +134,12 @@ describe("release: the publish job", () => {
         assert.doesNotMatch(workflow, /secrets\.|_authToken|NODE_AUTH_TOKEN/);
     });
 
+    it("keeps what trusted publishing requires: a GitHub-hosted runner and a recent npm", () => {
+        assert.match(workflow, /^ {4}runs-on: ubuntu-latest$/m);
+        assert.match(workflow, /node-version: lts\/\*$/m);
+        assert.match(workflow, /run: npm install -g npm@latest$/m);
+    });
+
     it("goes to the public registry", () => {
         const { publishConfig } = JSON.parse(read("package.json"));
         assert.deepEqual(publishConfig, { access: "public", registry: "https://registry.npmjs.org/" });

@@ -2,6 +2,11 @@ name: publish
 
 # Runs on GitHub, for a version tag. npm accepts the publication because the
 # package names this repository and this file as its trusted publisher.
+#
+# That trusted publisher must allow the action "npm publish": a new one allows
+# only "npm stage publish" unless told otherwise, and this job then fails at the
+# last step. npm does not check the settings when they are saved, so only a
+# publication proves them.
 on:
   push:
     tags:
@@ -13,6 +18,7 @@ permissions:
 
 jobs:
   publish:
+    # Keep a GitHub-hosted runner: trusted publishing refuses self-hosted ones.
     runs-on: ubuntu-latest
     steps:
       - name: Checkout code
@@ -20,6 +26,8 @@ jobs:
         with:
           fetch-depth: 0 # the script checks that the tagged commit is on main
 
+      # Trusted publishing needs Node 22.14.0 and npm 11.5.1 or later. The newest
+      # LTS and the newest npm give both: do not pin older ones.
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
@@ -35,4 +43,7 @@ jobs:
       - name: Publish
         run: node scripts/release.mjs --publish "$GITHUB_REF_NAME"
         env:
+          # npm attaches provenance by itself here (trusted publishing, public
+          # repository, public package). Stated only to show the intent: it is
+          # not what authenticates the publication.
           NPM_CONFIG_PROVENANCE: true

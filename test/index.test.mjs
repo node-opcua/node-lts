@@ -2,7 +2,18 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import { describe, it } from "node:test";
 
-import { assertRunningNode, compareVersions, describeChange, fetchNewestLts, INDEX_URL, newestLts } from "../src/index.js";
+import {
+    assertRunningNode,
+    compareVersions,
+    describeChange,
+    fetchNewestLts,
+    fetchNewestLtsWithImage,
+    INDEX_URL,
+    ltsVersions,
+    newestLts,
+    parseImageTemplate,
+    UsageError
+} from "../src/index.js";
 
 const release = (version, lts = false) => ({ version, lts });
 
@@ -174,6 +185,92 @@ describe("fetchNewestLts", () => {
 
     it("refuses to make no attempt at all", async () => {
         await assert.rejects(fetchNewestLts({ attempts: 0 }), /at least 1/);
+    });
+});
+
+describe("ltsVersions", () => {
+    it("lists the LTS releases, newest first, as numbers", () => {
+        const index = [release("v26.9.1", "Lithium"), release("v27.1.0"), release("v26.14.0", "Lithium"), release("v24.23.0", "Krypton")];
+        assert.deepEqual(ltsVersions(index), ["26.14.0", "26.9.1", "24.23.0"]);
+    });
+});
+
+describe("parseImageTemplate", () => {
+    it("reads an official image and an image of an owner", () => {
+        assert.deepEqual(parseImageTemplate("node:{version}-alpine"), { namespace: "library", repository: "node", tag: "{version}-alpine" });
+        assert.deepEqual(parseImageTemplate("acme/node:{version}"), { namespace: "acme", repository: "node", tag: "{version}" });
+    });
+
+    it("refuses what it cannot ask Docker Hub about", () => {
+        for (const bad of ["", "node:alpine", "node-{version}", "ghcr.io/acme/node:{version}", "localhost/node:{version}", "reg:5000/node:{version}", "a/b/c:{version}"]) {
+            assert.throws(() => parseImageTemplate(bad), UsageError, bad);
+        }
+    });
+});
+
+describe("fetchNewestLtsWithImage", () => {
+    // Docker Hub has the tags in `have`, and answers `other` (a status) for the tags in `broken`.
+    const hub = ({ have = [], broken = {}, urls = [] } = {}) => async (url) => {
+        urls.push(url);
+        if (url === INDEX_URL) return { ok: true, status: 200, json: async () => SNAPSHOT };
+        const tag = decodeURIComponent(url.split("/tags/")[1]);
+        if (tag in broken) {
+            if (broken[tag] === "network") throw new Error("connection reset");
+            return { ok: false, status: broken[tag] };
+        }
+        return { ok: have.includes(tag), status: have.includes(tag) ? 200 : 404 };
+    };
+    const options = (fetchImpl, said = []) => ({ image: "node:{version}-alpine", fetchImpl, delayMs: 0, log: (m) => said.push(m) });
+
+    it("takes the newest LTS when its image exists", async () => {
+        const urls = [];
+        const result = await fetchNewestLtsWithImage(options(hub({ have: ["26.14.0-alpine"], urls })));
+        assert.deepEqual(result, { version: "26.14.0", newest: "26.14.0", skipped: [] });
+        assert.equal(urls.at(-1), "https://hub.docker.com/v2/namespaces/library/repositories/node/tags/26.14.0-alpine");
+    });
+
+    it("goes to the next version on a 404, and says so", async () => {
+        const said = [];
+        const result = await fetchNewestLtsWithImage(options(hub({ have: ["26.13.1-alpine"] }), said));
+        assert.equal(result.version, "26.13.1");
+        assert.equal(result.newest, "26.14.0");
+        assert.deepEqual(result.skipped, [{ version: "26.14.0", image: "node:26.14.0-alpine" }]);
+        assert.match(said.join("\n"), /SKIPPED v26\.14\.0: Docker Hub has no node:26\.14\.0-alpine yet/);
+    });
+
+    it("uses the namespace of an owner", async () => {
+        const urls = [];
+        await fetchNewestLtsWithImage({ ...options(hub({ have: ["26.14.0"], urls })), image: "acme/node:{version}" });
+        assert.equal(urls.at(-1), "https://hub.docker.com/v2/namespaces/acme/repositories/node/tags/26.14.0");
+    });
+
+    it("fails on an answer that is not 200 or 404: there is no fallback", async () => {
+        let calls = 0;
+        const fetchImpl = hub({ have: ["26.13.1-alpine"], broken: { "26.14.0-alpine": 500 } });
+        const counted = async (url, init) => {
+            if (url !== INDEX_URL) calls++;
+            return fetchImpl(url, init);
+        };
+        await assert.rejects(fetchNewestLtsWithImage(options(counted)), /cannot tell if Docker Hub has the image: HTTP 500/);
+        assert.equal(calls, 3);
+    });
+
+    it("fails on a network error", async () => {
+        const fetchImpl = hub({ have: ["26.13.1-alpine"], broken: { "26.14.0-alpine": "network" } });
+        await assert.rejects(fetchNewestLtsWithImage(options(fetchImpl)), /connection reset/);
+    });
+
+    it("does not skip more than maxSkipped versions", async () => {
+        const urls = [];
+        await assert.rejects(fetchNewestLtsWithImage(options(hub({ urls }))), /no image for the 4 newest LTS versions/);
+        assert.equal(urls.filter((url) => url !== INDEX_URL).length, 4);
+        const result = await fetchNewestLtsWithImage({ ...options(hub({ have: ["26.13.0-alpine"] })), maxSkipped: 2 });
+        assert.equal(result.version, "26.13.0");
+        await assert.rejects(fetchNewestLtsWithImage({ ...options(hub({ have: ["26.13.0-alpine"] })), maxSkipped: 1 }), /no image for the 2 newest/);
+    });
+
+    it("refuses a template that is not for Docker Hub", async () => {
+        await assert.rejects(fetchNewestLtsWithImage({ ...options(hub()), image: "ghcr.io/acme/node:{version}" }), UsageError);
     });
 });
 

@@ -1,6 +1,6 @@
 {
   "name": "@ster5/node-lts",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Resolve the newest Node.js LTS at build time, check the Node that runs, report a change. No fallback.",
   "keywords": [
     "node",

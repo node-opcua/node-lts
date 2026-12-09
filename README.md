@@ -71,7 +71,8 @@ you about the missing default (`InvalidDefaultArgInFrom`). That warning is
 expected. If you forget to pass the build arg, the build fails.
 
 **A new Docker image can be late.** nodejs.org may list a version before the
-`node` image for it exists. Your build fails until the image is there.
+`node` image for it exists. Your build fails until the image is there. Use
+`resolve --image` to take the newest version that has an image (see below).
 
 ## Why it never falls back
 
@@ -91,6 +92,7 @@ The price is that nodejs.org must answer when you build.
 | Command | What it does |
 |---|---|
 | `node-lts resolve` | Prints the newest LTS version. |
+| `node-lts resolve --image <template>` | Prints the newest LTS version that has a Docker image. |
 | `node-lts check <version>` | Fails if you are not running exactly `<version>`. |
 | `node-lts announce <previous> <next> <subject>` | Tells you if the Node.js version is about to change. |
 
@@ -100,12 +102,44 @@ The price is that nodejs.org must answer when you build.
 | 1 | It failed. |
 | 2 | Unknown command, or wrong number of arguments. |
 
-The commands take no options. Write a version as `X.Y.Z`. A leading `v` is also
+Only `resolve` has an option, `--image`. Write a version as `X.Y.Z`. A leading `v` is also
 accepted.
 
 `resolve` puts only the version on stdout. Everything else goes to stderr.
 
 `check` only compares two versions. It does not read the release list.
+
+### resolve --image
+
+A Docker image often comes hours or days after the release. Until then,
+`FROM node:26.15.0-alpine` cannot be pulled. Give the image name, with
+`{version}` where the version goes.
+
+```sh
+version=$(npx --yes @ster5/node-lts@1 resolve --image "node:{version}-alpine")
+```
+
+The tool starts with the newest LTS version and asks Docker Hub if the tag
+exists. If it does not, the tool tries the next older LTS version. It says so for
+each version it skips, and the banner tells you which version you build.
+
+```text
+======================================================================
+  RESOLVED NODE LTS: v26.14.0
+  from https://nodejs.org/dist/index.json
+  SKIPPED v26.15.0: Docker Hub has no node:26.15.0-alpine yet
+  the newest LTS is v26.15.0; this build uses v26.14.0
+======================================================================
+```
+
+**Only a 404 skips a version.** If Docker Hub gives any other answer, or does not
+answer, the command fails. There is no fallback here either. The tool skips at
+most 3 versions. If more are missing, the template is probably wrong, and the
+command fails.
+
+Only Docker Hub is supported. `node:{version}` is the official image. Use
+`owner/repo:{version}` for the image of another owner. A template with a registry
+host, or without `{version}` or a tag, is a usage error (exit code 2).
 
 ### announce
 
@@ -138,6 +172,9 @@ const { changed, major, downgrade, message } = describeChange("24.23.0", version
 | Export | What you get |
 |---|---|
 | `fetchNewestLts(options?)` | The newest LTS version. Throws if it cannot find it. |
+| `fetchNewestLtsWithImage(options)` | `{ version, newest, skipped }`: the newest LTS version that has a Docker image. Needs `image`, a template such as `node:{version}-alpine`. Only a 404 skips a version. |
+| `parseImageTemplate(template)` | `{ namespace, repository, tag }` of a Docker Hub template. Throws `UsageError`. |
+| `ltsVersions(index)` | All LTS versions of a release list, newest first. |
 | `newestLts(index)` | The same, from a release list you already have. |
 | `assertRunningNode(version, running?)` | Throws if the versions differ. `running` defaults to `process.version`. |
 | `describeChange(previous, next, subject)` | `{ changed, major, downgrade, message }` |
@@ -145,7 +182,9 @@ const { changed, major, downgrade, message } = describeChange("24.23.0", version
 | `banner(...lines)` | One string with your lines in a frame. |
 | `INDEX_URL` | The address of the release list. |
 
-You can pass these options to `fetchNewestLts`.
+You can pass these options to `fetchNewestLts`. `fetchNewestLtsWithImage` takes
+the same options, and also `image` and `maxSkipped` (default 3). Its `attempts`,
+`delayMs` and `timeoutMs` apply to each request to Docker Hub too.
 
 | Option | Default | Meaning |
 |---|---|---|

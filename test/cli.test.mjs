@@ -35,6 +35,63 @@ describe("the command", () => {
         assert.match(err.at(-1), /FATAL: cannot resolve the newest Node\.js LTS: HTTP 503/);
     });
 
+    describe("resolve --image", () => {
+        const snapshot = [
+            { version: "v26.15.0", lts: "Lithium" },
+            { version: "v26.14.0", lts: "Lithium" }
+        ];
+        // Docker Hub has the tags in `have`; the list of nodejs.org is `snapshot`.
+        const fake = (have, status = 200) => async (url) => {
+            if (url.startsWith("https://nodejs.org")) return { ok: true, status: 200, json: async () => snapshot };
+            const tag = decodeURIComponent(url.split("/tags/")[1]);
+            return have.includes(tag) ? { ok: true, status } : { ok: false, status: 404 };
+        };
+        const resolve = async (args, fetchImpl) => {
+            const out = [];
+            const err = [];
+            const code = await run(args, { out: (l) => out.push(l), err: (l) => err.push(l), fetchOptions: { fetchImpl, delayMs: 0 } });
+            return { code, out, err: err.join("\n") };
+        };
+
+        it("takes the newest version when its image exists", async () => {
+            const r = await resolve(["resolve", "--image", "node:{version}-alpine"], fake(["26.15.0-alpine"]));
+            assert.equal(r.code, 0);
+            assert.deepEqual(r.out, ["26.15.0"]);
+            assert.doesNotMatch(r.err, /SKIPPED/);
+        });
+
+        it("skips a version with no image, loudly, and prints only the version", async () => {
+            const r = await resolve(["resolve", "--image", "node:{version}-alpine"], fake(["26.14.0-alpine"]));
+            assert.equal(r.code, 0);
+            assert.deepEqual(r.out, ["26.14.0"]);
+            assert.match(r.err, /SKIPPED v26\.15\.0: Docker Hub has no node:26\.15\.0-alpine yet/);
+            assert.match(r.err, /the newest LTS is v26\.15\.0; this build uses v26\.14\.0/);
+            assert.match(r.err, /RESOLVED NODE LTS: v26\.14\.0/);
+        });
+
+        it("exits 1 and prints no version when Docker Hub fails", async () => {
+            const r = await resolve(["resolve", "--image", "node:{version}-alpine"], async (url) =>
+                url.startsWith("https://nodejs.org") ? { ok: true, status: 200, json: async () => snapshot } : { ok: false, status: 500 }
+            );
+            assert.equal(r.code, 1);
+            assert.deepEqual(r.out, []);
+            assert.match(r.err, /FATAL: cannot tell if Docker Hub has the image: HTTP 500/);
+        });
+
+        it("exits 2 on a template that is wrong", async () => {
+            for (const image of ["node:alpine", "node-{version}", "ghcr.io/acme/node:{version}", "localhost:5000/node:{version}"]) {
+                const r = await resolve(["resolve", "--image", image], fake([]));
+                assert.equal(r.code, 2, image);
+                assert.match(r.err, /usage: node-lts resolve/);
+                assert.deepEqual(r.out, []);
+            }
+        });
+
+        it("exits 2 when the template is missing", async () => {
+            assert.equal((await resolve(["resolve", "--image"], fake([]))).code, 2);
+        });
+    });
+
     it("check: passes on the Node that runs", () => {
         const result = cli("check", process.version.slice(1));
         assert.equal(result.status, 0, result.stderr);
